@@ -1,41 +1,54 @@
-"""Emit the proud little robot baker picture for the make.fun bounty.
+#!/usr/bin/env python3
+"""Emit the bundled entry image to the harness output directory.
 
-The artwork ships beside this program as ``entry.png`` (1024x1024).
-Running the program copies those exact bytes into the output folder
-the grader provides, so every run produces the identical picture.
+The artwork ships beside this script as entry.png; running the program
+places an identical copy at <output dir>/entry.png for the gate scorer.
 """
 
 import os
 import shutil
 from pathlib import Path
 
-PICTURE_NAME = "entry.png"
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def picture_source() -> Path:
-    """Locate the shipped artwork next to this file, not the cwd."""
-    return Path(__file__).resolve().parent / PICTURE_NAME
+def output_directory() -> Path:
+    configured = os.environ.get("MAKEFUN_OUTPUT_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    harness_dir = Path("/output")
+    if harness_dir.is_dir() and os.access(harness_dir, os.W_OK):
+        return harness_dir
+    return Path.cwd() / "output"
 
 
-def output_folder() -> Path:
-    """Return the grader's output folder, defaulting to /output."""
-    return Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+def check_source(source: Path) -> None:
+    if not source.is_file():
+        raise SystemExit(f"missing bundled image: {source}")
+    with source.open("rb") as handle:
+        if handle.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+            raise SystemExit(f"bundled image is not a PNG: {source}")
 
 
-def deliver() -> Path:
-    """Copy the picture into place and make it world-readable."""
-    folder = output_folder()
-    folder.mkdir(parents=True, exist_ok=True)
-    destination = folder / PICTURE_NAME
-    shutil.copyfile(picture_source(), destination)
-    os.chmod(destination, 0o644)
-    return destination
-
-
-def main() -> None:
-    written = deliver()
-    print(f"wrote {written} ({written.stat().st_size} bytes)")
+def main() -> int:
+    here = Path(__file__).resolve().parent
+    source = here / "entry.png"
+    check_source(source)
+    destination_dir = output_directory()
+    destination_dir.mkdir(parents=True, exist_ok=True)
+    destination = destination_dir / "entry.png"
+    # Stage beside the target, fix permissions there, then rename in one
+    # step: a reader never sees a half-copied file or the wrong mode.
+    staging = destination_dir / ".entry.png.staging"
+    try:
+        shutil.copyfile(source, staging)
+        os.chmod(staging, 0o644)
+        os.replace(staging, destination)
+    finally:
+        staging.unlink(missing_ok=True)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
